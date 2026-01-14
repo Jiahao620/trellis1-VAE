@@ -34,7 +34,7 @@
         "name": "SparseStructureVaeTrainer",
         "args": {
             "max_steps": 1000000,
-            "batch_size_per_gpu": 5,
+            "batch_size_per_gpu": 1,
             "batch_split": 1,
             "optimizer": {
                 "name": "AdamW",

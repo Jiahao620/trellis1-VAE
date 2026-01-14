@@ -47,7 +47,7 @@ class SparseStructure(StandardDatasetBase):
         stats['Voxelized'] = len(metadata)
         return metadata, stats
 
-    def get_instance(self, root, instance):
+    def get_instance_old(self, root, instance):
         npz_path = f"{root}/{instance}"
         dat = np.load(npz_path,allow_pickle=True)
         coords_np = dat['part_coords']
@@ -61,51 +61,49 @@ class SparseStructure(StandardDatasetBase):
         ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
         return {'ss':ss}
 
+    def get_instance(self,root,instance):
+        # 
+        npz_path = os.path.join(root,instance,'render_results_2.npz')
 
-    # def get_instance(self,root,instance):
-    #     # 
-    #     npz_path = os.path.join(root,instance,'render_results_2.npz')
-
-    #     '''
-    #     ['aabb',
-    #     'center',
-    #     'scale',
-    #     'coords',
-    #     'part_scale',
-    #     'part_center',
-    #     'part_coords',
-    #     'semantics',
-    #     'depths',
-    #     'normal',
-    #     'mask',
-    #     'extrinsics',
-    #     'intrinsics']
-    #     '''
-    #     dat = np.load(npz_path,allow_pickle=True)
-    #     num_part = len(dat['part_coords'])
-    #     assert num_part >0,"part number shoud at least one."
-    #     sses=[]
+        '''
+        ['aabb',
+        'center',
+        'scale',
+        'coords',
+        'part_scale',
+        'part_center',
+        'part_coords',
+        'semantics',
+        'depths',
+        'normal',
+        'mask',
+        'extrinsics',
+        'intrinsics']
+        '''
+        dat = np.load(npz_path,allow_pickle=True)
+        num_part = len(dat['part_coords'])
+        assert num_part >0,"part number shoud at least one."
+        sses=[]
         
-    #     for i in range(num_part):
-    #         coords_np = dat['part_coords'][i]
-    #         center = dat['part_center'][i]
-    #         scale = dat['part_scale'][i]
+        for i in range(num_part):
+            coords_np = dat['part_coords'][i]
+            center = dat['part_center'][i]
+            scale = dat['part_scale'][i]
 
-    #         position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
-    #         coords = torch.tensor(coords_np).int().contiguous()
-    #         ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
-    #         ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
-    #         ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
-    #         sses.append(ss)
+            position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
+            coords = torch.tensor(coords_np).int().contiguous()
+            ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+            ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
+            ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
+            sses.append(ss)
 
-    #     return {'ss': torch.stack(sses)} # [B,4,64,64,64]
+        return {'ss': torch.stack(sses)} # [B,4,64,64,64]
 
-    # @staticmethod
-    # def collate_fn(batch):
-    #     print(batch)
-    #     # all_parts = [item['ss'] for item in batch]
-    #     # print(len(all_parts),'debug-------',all_parts[0].shape,torch.cat(all_parts, dim=0).shape)
-    #     return batch
+    @staticmethod
+    def collate_fn(batch):
+        all_parts = [item['ss'] for item in batch]
+        # print(len(all_parts),'debug-------',all_parts[0].shape,torch.cat(all_parts, dim=0).shape)
+        return {'ss': torch.cat(all_parts, dim=0)}
 
     @torch.no_grad()
     def visualize_sample(self, ss: Union[torch.Tensor, dict]):
