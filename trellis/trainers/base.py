@@ -28,6 +28,8 @@ class Trainer:
         load_dir,
         step,
         max_steps,
+        decoder_ckpt=None,
+        encoder_ckpt=None,
         batch_size=None,
         batch_size_per_gpu=None,
         batch_split=None,
@@ -67,8 +69,8 @@ class Trainer:
             self._data_prefetched = None
 
         self.output_dir = output_dir
-        self.i_print = i_print
-        self.i_log = i_log
+        self.i_print = 1000
+        self.i_log = 500
         self.i_sample = i_sample
         self.i_save = i_save
         self.i_ddpcheck = i_ddpcheck        
@@ -93,6 +95,17 @@ class Trainer:
 
         self.init_models_and_more(**kwargs)
         self.prepare_dataloader(**kwargs)
+
+
+        # load sam3d decoder ckpt
+        # decoder
+        if os.path.exists(decoder_ckpt):
+            self.load_decoder(decoder_ckpt)
+
+        if os.path.exists(encoder_ckpt):
+            self.load_encoder(encoder_ckpt)
+
+        # import ipdb;ipdb.set_trace()
         
         # Load checkpoint
         self.step = 0
@@ -112,6 +125,13 @@ class Trainer:
         if self.is_master:
             print('\n\nTrainer initialized.')
             print(self)
+
+            for name, backbone in self.models.items():
+                model_summary = get_model_summary(backbone)
+                print(f'\n\nBackbone: {name}\n' + model_summary)
+
+        # import ipdb;ipdb.set_trace()
+
             
     @property
     def device(self):
@@ -139,7 +159,7 @@ class Trainer:
             self.dataset,
             batch_size=self.batch_size_per_gpu,
             num_workers=int(np.ceil(os.cpu_count() / torch.cuda.device_count())),
-            pin_memory=True,
+            pin_memory=True, 
             drop_last=True,
             persistent_workers=True,
             collate_fn=self.dataset.collate_fn if hasattr(self.dataset, 'collate_fn') else None,
@@ -153,6 +173,16 @@ class Trainer:
         Load a checkpoint.
         Should be called by all processes.
         """
+        pass
+
+    @abstractmethod
+    def load_decoder(self, load_dir, step=0):
+        # for training sam3d encoder.
+        pass
+
+    @abstractmethod
+    def load_encoder(self, load_dir, step=0):
+        # init with trellis 
         pass
 
     @abstractmethod
@@ -312,6 +342,7 @@ class Trainer:
         """
         Load data.
         """
+        # print('load data before')
         if self.prefetch_data:
             if self._data_prefetched is None:
                 self._data_prefetched = recursive_to_device(next(self.data_iterator), self.device, non_blocking=True)
@@ -319,6 +350,8 @@ class Trainer:
             self._data_prefetched = recursive_to_device(next(self.data_iterator), self.device, non_blocking=True)
         else:
             data = recursive_to_device(next(self.data_iterator), self.device, non_blocking=True)
+
+        # print('load data after')
         
         # if the data is a dict, we need to split it into multiple dicts with batch_size_per_gpu
         if isinstance(data, dict):
@@ -356,12 +389,12 @@ class Trainer:
         else: # resume
             self.snapshot(suffix=f'resume_step{self.step:07d}')
 
+
         log = []
         time_last_print = 0.0
         time_elapsed = 0.0
         while self.step < self.max_steps:
             time_start = time.time()
-
             data_list = self.load_data()
             step_log = self.run_step(data_list)
 
@@ -372,6 +405,7 @@ class Trainer:
 
             # Print progress
             if self.is_master and self.step % self.i_print == 0:
+            # if self.is_master and self.step % 10 == 0:
                 speed = self.i_print / (time_elapsed - time_last_print) * 3600
                 columns = [
                     f'Step: {self.step}/{self.max_steps} ({self.step / self.max_steps * 100:.2f}%)',
@@ -410,11 +444,23 @@ class Trainer:
                     log[-1][1]['log_scale'] = self.log_scale
 
                 # Save log
+                # try:
                 if self.step % self.i_log == 0:
                     ## save to log file
+                    # print('-'*20)
+                    # print(log)
+                    # print('-'*20)
+                    # log_str = '\n'.join([
+                    #     f'{step}: {json.dumps(log)}' for step, log in log
+                    # ])
                     log_str = '\n'.join([
-                        f'{step}: {json.dumps(log)}' for step, log in log
+                        f'{step}: {json.dumps(make_json_safe(log))}'
+                        for step, log in log
                     ])
+                    # log_str = '\n'.join([
+                    #         f'{step}: {json.dumps(log)}' for step, log in log
+                    #     ])
+                    
                     with open(os.path.join(self.output_dir, 'log.txt'), 'a') as log_file:
                         log_file.write(log_str + '\n')
 
@@ -448,4 +494,71 @@ class Trainer:
             for _ in range(wait + warmup + active):
                 self.run_step()
                 prof.step()
+
+
+
+def make_json_safe(obj):
+    if isinstance(obj, dict):
+        return {k: make_json_safe(v) for k, v in obj.items()}
+    elif isinstance(obj, (list, tuple)):
+        return [make_json_safe(v) for v in obj]
+    elif isinstance(obj, (np.floating,)):
+        return float(obj)
+    elif isinstance(obj, (np.integer,)):
+        return int(obj)
+    elif torch.is_tensor(obj):
+        return obj.item() if obj.numel() == 1 else obj.detach().cpu().tolist()
+    else:
+        return obj
             
+def get_model_summary(model):
+    model_summary = 'Parameters:\n'
+    model_summary += '=' * 128 + '\n'
+    model_summary += f'{"Name":<{72}}{"Shape":<{32}}{"Type":<{16}}{"Grad"}\n'
+    num_params = 0
+    num_trainable_params = 0
+    for name, param in model.named_parameters():
+        model_summary += f'{name:<{72}}{str(param.shape):<{32}}{str(param.dtype):<{16}}{param.requires_grad}\n'
+        num_params += param.numel()
+        if param.requires_grad:
+            num_trainable_params += param.numel()
+    model_summary += '\n'
+    model_summary += f'Number of parameters: {num_params}\n'
+    model_summary += f'Number of trainable parameters: {num_trainable_params}\n'
+    return model_summary
+
+def find_non_jsonable(obj, prefix=""):
+    """
+    Recursively find values that are not JSON serializable.
+    Print their key path, type and value.
+    """
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            find_non_jsonable(v, f"{prefix}.{k}" if prefix else k)
+    elif isinstance(obj, (list, tuple)):
+        for i, v in enumerate(obj):
+            find_non_jsonable(v, f"{prefix}[{i}]")
+    else:
+        try:
+            json.dumps(obj)
+        except Exception:
+            print("🚨 [NON-JSON FIELD FOUND]")
+            print("  path :", prefix)
+            print("  type :", type(obj))
+            print("  value:", obj)
+            print("-" * 40)
+            raise
+
+def assert_log_json_safe(step, log):
+    try:
+        json.dumps(log)
+    except Exception:
+        print("\n" + "=" * 60)
+        print(f"❌ JSON serialization failed at step {step}")
+        print("Log content:")
+        print(log)
+        print("-" * 60)
+        print("Scanning fields...")
+        find_non_jsonable(log)
+        print("=" * 60)
+        raise

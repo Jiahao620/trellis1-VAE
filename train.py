@@ -68,23 +68,25 @@ def main(local_rank, cfg):
 
     # Load data
     dataset = getattr(datasets, cfg.dataset.name)(cfg.data_dir, **cfg.dataset.args)
-
     # Build model
     model_dict = {
         name: getattr(models, model.name)(**model.args).cuda()
         for name, model in cfg.models.items()
     }
+    # print(model_dict['decoder'])
+
+    # exit()
 
     # Model summary
     if rank == 0:
         for name, backbone in model_dict.items():
             model_summary = get_model_summary(backbone)
-            print(f'\n\nBackbone: {name}\n' + model_summary)
+            # print(f'\n\nBackbone: {name}\n' + model_summary)
             with open(os.path.join(cfg.output_dir, f'{name}_model_summary.txt'), 'w') as fp:
                 print(model_summary, file=fp)
 
     # Build trainer
-    trainer = getattr(trainers, cfg.trainer.name)(model_dict, dataset, **cfg.trainer.args, output_dir=cfg.output_dir, load_dir=cfg.load_dir, step=cfg.load_ckpt)
+    trainer = getattr(trainers, cfg.trainer.name)(model_dict, dataset, **cfg.trainer.args, output_dir=cfg.output_dir, load_dir=cfg.load_dir, step=cfg.load_ckpt,decoder_ckpt=cfg.decoder_ckpt,encoder_ckpt=cfg.encoder_ckpt)
 
     # Train
     if not cfg.tryrun:
@@ -114,6 +116,8 @@ if __name__ == '__main__':
     parser.add_argument('--num_gpus', type=int, default=-1, help='Number of GPUs per node, default to all')
     parser.add_argument('--master_addr', type=str, default='localhost', help='Master address for distributed training')
     parser.add_argument('--master_port', type=str, default='12345', help='Port for distributed training')
+    parser.add_argument('--decoder_ckpt', type=str, default='', help='Checkpoint of sam3d decoder.')
+    parser.add_argument('--encoder_ckpt', type=str, default='', help='Checkpoint of trellis1 encoder.')
     opt = parser.parse_args()
     opt.load_dir = opt.load_dir if opt.load_dir != '' else opt.output_dir
     opt.num_gpus = torch.cuda.device_count() if opt.num_gpus == -1 else opt.num_gpus
@@ -123,9 +127,10 @@ if __name__ == '__main__':
     cfg = edict()
     cfg.update(opt.__dict__)
     cfg.update(config)
-    print('\n\nConfig:')
+    # print('\n\nConfig:')
     print('=' * 80)
     print(json.dumps(cfg.__dict__, indent=4))
+
 
     # Prepare output directory
     if cfg.node_rank == 0:

@@ -29,7 +29,8 @@ class StandardDatasetBase(Dataset):
         for root in self.roots:
             key = os.path.basename(root)
             self._stats[key] = {}
-            metadata = pd.read_csv(os.path.join(root, 'metadata.csv'))
+            metadata = pd.read_csv(os.path.join(root, 'part_sample_voxels.csv'))
+            # metadata = pd.read_csv(os.path.join(root, 'metadata_swh.csv'))
             self._stats[key]['Total'] = len(metadata)
             metadata, stats = self.filter_metadata(metadata)
             self._stats[key].update(stats)

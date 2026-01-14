@@ -9,6 +9,7 @@ import utils3d
 from .components import StandardDatasetBase
 from ..representations.octree import DfsOctree as Octree
 from ..renderers import OctreeRenderer
+from ..utils.data_utils import unnormlize,voxel2unit
 
 
 class SparseStructure(StandardDatasetBase):
@@ -32,20 +33,79 @@ class SparseStructure(StandardDatasetBase):
 
         super().__init__(roots)
         
+    # def filter_metadata(self, metadata):
+    #     stats = {}
+    #     metadata = metadata[metadata[f'voxelized']]
+    #     stats['Voxelized'] = len(metadata)
+    #     metadata = metadata[metadata['aesthetic_score'] >= self.min_aesthetic_score]
+    #     stats[f'Aesthetic score >= {self.min_aesthetic_score}'] = len(metadata)
+    #     return metadata, stats
+
     def filter_metadata(self, metadata):
         stats = {}
-        metadata = metadata[metadata[f'voxelized']]
+        metadata = metadata[metadata['voxelized'] == True]
         stats['Voxelized'] = len(metadata)
-        metadata = metadata[metadata['aesthetic_score'] >= self.min_aesthetic_score]
-        stats[f'Aesthetic score >= {self.min_aesthetic_score}'] = len(metadata)
         return metadata, stats
 
     def get_instance(self, root, instance):
-        position = utils3d.io.read_ply(os.path.join(root, 'voxels', f'{instance}.ply'))[0]
-        coords = ((torch.tensor(position) + 0.5) * self.resolution).int().contiguous()
-        ss = torch.zeros(1, self.resolution, self.resolution, self.resolution, dtype=torch.long)
-        ss[:, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
-        return {'ss': ss}
+        npz_path = f"{root}/{instance}"
+        dat = np.load(npz_path,allow_pickle=True)
+        coords_np = dat['part_coords']
+        center = dat['part_center']
+        scale = dat['part_scale']
+
+        position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
+        coords = torch.tensor(coords_np).int().contiguous()
+        ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+        ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
+        ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
+        return {'ss':ss}
+
+
+    # def get_instance(self,root,instance):
+    #     # 
+    #     npz_path = os.path.join(root,instance,'render_results_2.npz')
+
+    #     '''
+    #     ['aabb',
+    #     'center',
+    #     'scale',
+    #     'coords',
+    #     'part_scale',
+    #     'part_center',
+    #     'part_coords',
+    #     'semantics',
+    #     'depths',
+    #     'normal',
+    #     'mask',
+    #     'extrinsics',
+    #     'intrinsics']
+    #     '''
+    #     dat = np.load(npz_path,allow_pickle=True)
+    #     num_part = len(dat['part_coords'])
+    #     assert num_part >0,"part number shoud at least one."
+    #     sses=[]
+        
+    #     for i in range(num_part):
+    #         coords_np = dat['part_coords'][i]
+    #         center = dat['part_center'][i]
+    #         scale = dat['part_scale'][i]
+
+    #         position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
+    #         coords = torch.tensor(coords_np).int().contiguous()
+    #         ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+    #         ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
+    #         ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
+    #         sses.append(ss)
+
+    #     return {'ss': torch.stack(sses)} # [B,4,64,64,64]
+
+    # @staticmethod
+    # def collate_fn(batch):
+    #     print(batch)
+    #     # all_parts = [item['ss'] for item in batch]
+    #     # print(len(all_parts),'debug-------',all_parts[0].shape,torch.cat(all_parts, dim=0).shape)
+    #     return batch
 
     @torch.no_grad()
     def visualize_sample(self, ss: Union[torch.Tensor, dict]):
@@ -96,10 +156,14 @@ class SparseStructure(StandardDatasetBase):
             representation.position = coords.float() / self.resolution
             representation.depth = torch.full((representation.position.shape[0], 1), int(np.log2(self.resolution)), dtype=torch.uint8, device='cuda')
 
+            xyz = ss[i, 1:, coords[:,0], coords[:,1], coords[:,2]].t().contiguous()
+            color = (xyz + 0.5).clamp(0.0, 1.0)
+
             image = torch.zeros(3, 1024, 1024).cuda()
             tile = [2, 2]
             for j, (ext, intr) in enumerate(zip(exts, ints)):
-                res = renderer.render(representation, ext, intr, colors_overwrite=representation.position)
+                # res = renderer.render(representation, ext, intr, colors_overwrite=representation.position)
+                res = renderer.render(representation, ext, intr, colors_overwrite=torch.tensor(color))
                 image[:, 512 * (j // tile[1]):512 * (j // tile[1] + 1), 512 * (j % tile[1]):512 * (j % tile[1] + 1)] = res['color']
             images.append(image)
             

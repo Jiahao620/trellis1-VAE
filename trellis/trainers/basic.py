@@ -13,7 +13,7 @@ from .base import Trainer
 from ..utils.general_utils import *
 from ..utils.dist_utils import *
 from ..utils import grad_clip_utils, elastic_utils
-
+from safetensors.torch import load_file as load_safetensors
 
 class BasicTrainer(Trainer):
     """
@@ -79,6 +79,13 @@ class BasicTrainer(Trainer):
         """
         Initialize models and more.
         """
+
+        # if 'decoder' in self.models:
+        #     decoder = self.models['decoder']
+        #     decoder.eval()
+        #     for p in decoder.parameters():
+        #         p.requires_grad = False
+
         if self.world_size > 1:
             # Prepare distributed data parallel
             self.training_models = {
@@ -93,6 +100,23 @@ class BasicTrainer(Trainer):
             }
         else:
             self.training_models = self.models
+
+        # if self.world_size > 1:
+        #     self.training_models = {}
+        #     for name, model in self.models.items():
+        #         # ❗ 冻结模型不进 DDP
+        #         if not any(p.requires_grad for p in model.parameters()):
+        #             self.training_models[name] = model
+        #         else:
+        #             self.training_models[name] = DDP(
+        #                 model,
+        #                 device_ids=[self.local_rank],
+        #                 output_device=self.local_rank,
+        #                 bucket_cap_mb=128,
+        #                 find_unused_parameters=False
+        #             )
+        # else:
+        #     self.training_models = self.models
 
         # Build master params
         self.model_params = sum(
@@ -142,6 +166,106 @@ class BasicTrainer(Trainer):
                 self.grad_clip = float(self.grad_clip)
             else:
                 self.grad_clip = getattr(grad_clip_utils, self.grad_clip['name'])(**self.grad_clip['args'])
+
+
+    def load_decoder(self, load_dir, step=0):
+        """
+        Load decoder weights only.
+        Should be called by all processes.
+        """
+
+        if 'decoder' not in self.models:
+            raise KeyError("Decoder model not found in self.models")
+
+        if self.is_master:
+            print(f'\nLoading decoder checkpoint from step {step}...', end='')
+
+        # --------------------------------------------------
+        # 1. Load decoder ckpt
+        # --------------------------------------------------
+        decoder_ckpt_path = load_dir
+
+        decoder_ckpt = torch.load(
+            read_file_dist(decoder_ckpt_path),
+            map_location=self.device,
+            weights_only=True
+        )
+
+        decoder = self.models['decoder']
+        ret = decoder.load_state_dict(decoder_ckpt, strict=True)
+        print(ret)
+
+        # import ipdb;ipdb.set_trace()
+
+        # --------------------------------------------------
+        # 2. fp16 handling (保持与你 load() 一致)
+        # --------------------------------------------------
+        if self.fp16_mode == 'inflat_all':
+            decoder.convert_to_fp16()
+
+        # --------------------------------------------------
+        # 3. 同步（多卡）
+        # --------------------------------------------------
+        if self.world_size > 1:
+            dist.barrier()
+
+        if self.is_master:
+            n_trainable = sum(p.requires_grad for p in decoder.parameters())
+            print(f' Done. (trainable params for Decoder: {n_trainable})')
+
+        # --------------------------------------------------
+        # 4. DDP sanity check
+        # --------------------------------------------------
+        if self.world_size > 1:
+            self.check_ddp()
+
+    def load_encoder(self, load_dir,step=0):
+        """
+        Load encoder weights from a .safetensors file.
+        Should be called by all processes.
+        """
+
+        if 'encoder' not in self.models:
+            raise KeyError("Encoder model not found in self.models")
+
+        encoder = self.models['encoder']
+
+        if self.is_master:
+            print("\nLoading encoder weights from safetensors...", end="")
+
+        # --------------------------------------------------
+        # 1. Load safetensors
+        # --------------------------------------------------
+        enc_path = load_dir
+
+        state_dict = load_safetensors(
+            enc_path,
+            device=str(self.device)  # e.g. "cuda:0" / "cpu"
+        )
+
+        # --------------------------------------------------
+        # 2. Load into model
+        # --------------------------------------------------
+        ret = encoder.load_state_dict(state_dict, strict=True)
+
+        if self.fp16_mode == 'inflat_all':
+            encoder.convert_to_fp16()
+
+        # --------------------------------------------------
+        # 3. Sync
+        # --------------------------------------------------
+        if self.world_size > 1:
+            dist.barrier()
+
+        if self.is_master:
+            print(" Done.")
+            print("[Encoder load]", ret)
+
+        # --------------------------------------------------
+        # 4. DDP sanity check
+        # --------------------------------------------------
+        if self.world_size > 1:
+            self.check_ddp()
 
     def _master_params_to_state_dicts(self, master_params):
         """

@@ -3,7 +3,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from tqdm import tqdm
 import pandas as pd
-import objaverse.xl as oxl
+# import objaverse.xl as oxl
 from utils import get_file_hash
 
 

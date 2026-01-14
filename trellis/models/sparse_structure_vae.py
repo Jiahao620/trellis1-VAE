@@ -72,7 +72,7 @@ class DownsampleBlock3d(nn.Module):
             return F.avg_pool3d(x, 2)
 
 
-class UpsampleBlock3d(nn.Module):
+class UpsampleBlock3d_old(nn.Module):
     def __init__(
         self,
         in_channels: int,
@@ -96,6 +96,18 @@ class UpsampleBlock3d(nn.Module):
             return pixel_shuffle_3d(x, 2)
         else:
             return F.interpolate(x, scale_factor=2, mode="nearest")
+
+class UpsampleBlock3d(nn.Module):
+    def __init__(self, in_channels, out_channels):
+        super().__init__()
+        self.up = nn.Sequential(
+            nn.Upsample(scale_factor=2, mode="trilinear", align_corners=False),
+            nn.Conv3d(in_channels, out_channels, 3, padding=1),
+            nn.SiLU(),
+        )
+
+    def forward(self, x):
+        return self.up(x)
         
 
 class SparseStructureEncoder(nn.Module):
@@ -207,6 +219,24 @@ class SparseStructureEncoder(nn.Module):
         return z
         
 
+class OutputHead(nn.Module):
+    def __init__(self, in_ch, norm_type):
+        super().__init__()
+
+        self.shared = nn.Sequential(
+            norm_layer(norm_type, in_ch),
+            nn.SiLU(),
+        )
+        self.logit_head = nn.Conv3d(in_ch, 1, kernel_size=3, padding=1)
+        self.xyz_head = nn.Conv3d(in_ch, 3, kernel_size=3, padding=1)
+
+    def forward(self, x):
+        x = self.shared(x)
+        logit = self.logit_head(x)                     # B×1×D×H×W
+        xyz   = torch.tanh(self.xyz_head(x)) * 0.5     # B×3×D×H×W ∈ [-0.5, 0.5]
+        out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
+        return out
+
 class SparseStructureDecoder(nn.Module):
     """
     Decoder for Sparse Structure (\mathcal{D}_S in the paper Sec. 3.3).
@@ -258,11 +288,13 @@ class SparseStructureDecoder(nn.Module):
                     UpsampleBlock3d(ch, channels[i+1])
                 )
 
-        self.out_layer = nn.Sequential(
-            norm_layer(norm_type, channels[-1]),
-            nn.SiLU(),
-            nn.Conv3d(channels[-1], out_channels, 3, padding=1)
-        )
+        # self.out_layer = nn.Sequential(
+        #     norm_layer(norm_type, channels[-1]),
+        #     nn.SiLU(),
+        #     nn.Conv3d(channels[-1], out_channels, 3, padding=1)
+        # )
+        
+        self.out_layer = OutputHead(channels[-1], norm_type)
 
         if use_fp16:
             self.convert_to_fp16()

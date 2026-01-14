@@ -224,3 +224,14 @@ class BalancedResumableSampler(ResumableSampler):
         indices = balanced_indices[self.idx:]
 
         return iter(indices)
+
+
+def voxel2unit(voxels,voxel_size=64):
+    # from [0,63] to [-0.5,0.5]
+    return voxels / (voxel_size - 1) - 0.5
+
+def unnormlize(verts,center,scale):
+    return verts / scale + center
+
+def normalize_mesh(verts,center,scale):
+    return (verts - center) * scale

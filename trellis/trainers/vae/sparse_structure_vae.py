@@ -54,8 +54,12 @@ class SparseStructureVaeTrainer(BasicTrainer):
         super().__init__(*args, **kwargs)
         self.loss_type = loss_type
         self.lambda_kl = lambda_kl
+
+        self.xyz_loss_type="l1"
+        self.lambda_xyz = 1.0
+        self.lambda_tv = 0.01
     
-    def training_losses(
+    def training_losses_old(
         self,
         ss: torch.Tensor,
         **kwargs
@@ -71,24 +75,112 @@ class SparseStructureVaeTrainer(BasicTrainer):
             may also contain other keys for different terms.
         """
         z, mean, logvar = self.training_models['encoder'](ss.float(), sample_posterior=True, return_raw=True)
-        logits = self.training_models['decoder'](z)
+        pred = self.training_models['decoder'](z)
 
-        terms = edict(loss = 0.0)
+        logits = pred[:, 0:1]    # binary logit
+        xyz_pred   = pred[:, 1:4]    # xyz regression
+
+        gt_mask = ss[:,0:1,...] # [B,1,RES,RES,RES]
+        gt_xyz = ss[:,1:4,...]
+
+        terms = edict(loss=0.0)
+
+        
+
+        
+
         if self.loss_type == 'bce':
-            terms["bce"] = F.binary_cross_entropy_with_logits(logits, ss.float(), reduction='mean')
+            terms["bce"] = F.binary_cross_entropy_with_logits(logits, gt_mask.float(), reduction='mean')
             terms["loss"] = terms["loss"] + terms["bce"]
         elif self.loss_type == 'l1':
-            terms["l1"] = F.l1_loss(F.sigmoid(logits), ss.float(), reduction='mean')
+            terms["l1"] = F.l1_loss(F.sigmoid(logits), gt_mask.float(), reduction='mean')
             terms["loss"] = terms["loss"] + terms["l1"]
+        elif self.loss_type == 'dice':
+            logits = F.sigmoid(logits)
+            terms["dice"] = 1 - (2 * (logits * gt_mask.float()).sum() + 1) / (logits.sum() + gt_mask.float().sum() + 1)
+            terms["loss"] = terms["loss"] + terms["dice"]
+        else:
+            raise ValueError(f'Invalid loss type {self.loss_type}')
+
+        # 
+
+        # print('>-'*20)
+        
+        if self.xyz_loss_type == "l1":
+            terms["xyz_l1"] = F.l1_loss(
+                xyz_pred,
+                gt_xyz,
+                reduction="mean"
+            )
+            terms["loss"] = terms["loss"] + 10*terms["xyz_l1"]
+        elif self.xyz_loss_type == "mse":
+            terms["xyz_mse"] = F.mse_loss(
+                xyz_pred,
+                gt_xyz,
+                reduction="mean"
+            )
+            terms["loss"] = terms["loss"] + terms["xyz_mse"]
+        else:
+            raise ValueError(f"Invalid xyz_loss_type {self.xyz_loss_type}")
+
+        terms["kl"] = 0.5 * torch.mean(mean.pow(2) + logvar.exp() - logvar - 1)
+        terms["loss"] = terms["loss"] + self.lambda_kl * terms["kl"]
+            
+        return terms, {}
+
+    def training_losses(self, ss: torch.Tensor, **kwargs):
+        z, mean, logvar = self.training_models['encoder'](
+            ss.float(), sample_posterior=True, return_raw=True
+        )
+        pred = self.training_models['decoder'](z)
+
+        logits   = pred[:, 0:1]      # [B,1,H,W,D]
+
+        terms = edict(loss=0.0)
+
+        # ---- mask loss ----
+        if self.loss_type == 'bce':
+            terms["bce"] = F.binary_cross_entropy_with_logits(logits, gt_mask, reduction='mean')
+            terms["loss"] += terms["bce"]
+        elif self.loss_type == 'l1':
+            terms["l1"] = F.l1_loss(torch.sigmoid(logits), gt_mask, reduction='mean')
+            terms["loss"] += terms["l1"]
         elif self.loss_type == 'dice':
             logits = F.sigmoid(logits)
             terms["dice"] = 1 - (2 * (logits * ss.float()).sum() + 1) / (logits.sum() + ss.float().sum() + 1)
             terms["loss"] = terms["loss"] + terms["dice"]
         else:
             raise ValueError(f'Invalid loss type {self.loss_type}')
+
+
+        xyz_pred = pred[:, 1:4]      # [B,3,H,W,D]
+
+        gt_mask = ss[:, 0:1].float()
+        gt_xyz  = ss[:, 1:4].float()
+
+        # ---- masked xyz loss ----
+        mask = (gt_mask > 0.5).float()
+        mask3 = mask.expand_as(xyz_pred)
+
+        diff = (xyz_pred - gt_xyz) * mask3
+        denom = mask3.sum().clamp_min(1.0)
+
+        terms["xyz_tv"] = tv_loss_3d(xyz_pred)
+        terms["loss"] += self.lambda_tv * terms["xyz_tv"]
+
+        if self.xyz_loss_type == "l1":
+            terms["xyz_l1"] = diff.abs().sum() / denom
+            terms["loss"] += self.lambda_xyz * terms["xyz_l1"]
+        elif self.xyz_loss_type == "mse":
+            terms["xyz_mse"] = (diff ** 2).sum() / denom
+            terms["loss"] += self.lambda_xyz * terms["xyz_mse"]
+        else:
+            raise ValueError(f"Invalid xyz_loss_type {self.xyz_loss_type}")
+
+        # ---- KL ----
         terms["kl"] = 0.5 * torch.mean(mean.pow(2) + logvar.exp() - logvar - 1)
-        terms["loss"] = terms["loss"] + self.lambda_kl * terms["kl"]
-            
+        terms["loss"] += self.lambda_kl * terms["kl"]
+
         return terms, {}
     
     @torch.no_grad()
@@ -128,3 +220,10 @@ class SparseStructureVaeTrainer(BasicTrainer):
             'recon': {'value': torch.cat(recons, dim=0), 'type': 'sample'},
         }
         return sample_dict
+
+
+def tv_loss_3d(x):
+    dx = (x[:, :, 1:, :, :] - x[:, :, :-1, :, :]).abs()
+    dy = (x[:, :, :, 1:, :] - x[:, :, :, :-1, :]).abs()
+    dz = (x[:, :, :, :, 1:] - x[:, :, :, :, :-1]).abs()
+    return dx.mean() + dy.mean() + dz.mean()
