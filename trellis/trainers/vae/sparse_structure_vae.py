@@ -55,7 +55,8 @@ class SparseStructureVaeTrainer(BasicTrainer):
         self.loss_type = loss_type
         self.lambda_kl = lambda_kl
 
-        self.xyz_loss_type="l1"
+        self.xyz_loss_type = "huber"
+        self.xyz_huber_delta = 0.1
         self.lambda_xyz = 1.0
         self.lambda_tv = 0.01
     
@@ -211,6 +212,10 @@ class SparseStructureVaeTrainer(BasicTrainer):
         if self.xyz_loss_type == "l1":
             terms["xyz_l1"] = diff.abs().sum() / denom
             terms["loss"] += self.lambda_xyz * terms["xyz_l1"]
+        elif self.xyz_loss_type == "huber":
+            delta = getattr(self, 'xyz_huber_delta', 0.1)
+            terms["xyz_huber"] = F.huber_loss(diff, torch.zeros_like(diff), delta=delta, reduction='sum') / denom
+            terms["loss"] += self.lambda_xyz * terms["xyz_huber"]
         elif self.xyz_loss_type == "mse":
             terms["xyz_mse"] = (diff ** 2).sum() / denom
             terms["loss"] += self.lambda_xyz * terms["xyz_mse"]

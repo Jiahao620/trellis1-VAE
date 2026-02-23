@@ -228,12 +228,15 @@ class OutputHead(nn.Module):
             nn.SiLU(),
         )
         # self.logit_head = nn.Conv3d(in_ch, 1, kernel_size=3, padding=1)
-        self.xyz_head = nn.Conv3d(in_ch, 3, kernel_size=3, padding=1)
+        # self.xyz_head = nn.Conv3d(in_ch, 3, kernel_size=3, padding=1)
+        self.xyz_head = zero_module(nn.Conv3d(in_ch, 3, kernel_size=3, padding=1))
+
 
     def forward(self, x):
         x = self.shared(x)
         # logit = self.logit_head(x)                     # B×1×D×H×W
-        xyz   = torch.tanh(self.xyz_head(x)) * 0.5     # B×3×D×H×W ∈ [-0.5, 0.5]
+        # xyz   = torch.tanh(self.xyz_head(x)) * 0.5     # B×3×D×H×W ∈ [-0.5, 0.5]
+        xyz   = self.xyz_head(x)    # B×3×D×H×W ∈ [-2, 2]
         # out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
         out = xyz
         return out
