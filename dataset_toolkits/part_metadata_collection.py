@@ -2,6 +2,7 @@ import argparse
 import csv
 import os
 import numpy as np
+from tqdm import tqdm
 
 
 def collect_stats(input_dir: str):
@@ -10,17 +11,20 @@ def collect_stats(input_dir: str):
     header = ['sha256', 'voxelized', 'num_voxels']
     rows = []
 
-    for item in instances:
+    for item in tqdm(instances):
         item_path = os.path.join(input_dir, item)
         npz_path = os.path.join(item_path, "render_results_2.npz")
 
         if not os.path.exists(npz_path):
             continue
 
-        data = np.load(npz_path, allow_pickle=True)
-        voxel = data['coords']
-        num_voxel = voxel.shape[0]
-        rows.append([item, 'True', num_voxel])
+        try:
+            data = np.load(npz_path, allow_pickle=True)
+            voxel = data['coords']
+            num_voxel = voxel.shape[0]
+            rows.append([item, 'True', num_voxel])
+        except:
+            continue
 
     return header, rows
 

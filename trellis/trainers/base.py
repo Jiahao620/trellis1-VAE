@@ -158,7 +158,8 @@ class Trainer:
         self.dataloader = DataLoader(
             self.dataset,
             batch_size=self.batch_size_per_gpu,
-            num_workers=int(np.ceil(os.cpu_count() / torch.cuda.device_count())),
+            # num_workers=int(np.ceil(os.cpu_count() / torch.cuda.device_count())),
+            num_workers=4,
             pin_memory=True, 
             drop_last=True,
             persistent_workers=True,
@@ -219,7 +220,7 @@ class Trainer:
             return sample
 
     @torch.no_grad()
-    def snapshot_dataset(self, num_samples=100):
+    def snapshot_dataset(self, num_samples=10):
         """
         Sample images from the dataset.
         """

@@ -54,7 +54,7 @@ class StandardDatasetBase(Dataset):
             root, instance = self.instances[index]
             return self.get_instance(root, instance)
         except Exception as e:
-            print(e)
+            # print(e)
             return self.__getitem__(np.random.randint(0, len(self)))
         
     def __str__(self):

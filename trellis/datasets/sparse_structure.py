@@ -92,12 +92,14 @@ class SparseStructure(StandardDatasetBase):
 
             position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
             coords = torch.tensor(coords_np).int().contiguous()
-            ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
-            ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
-            ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
+            # ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+            # ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
+            # ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
+            ss = torch.zeros(3, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+            ss[0:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
             sses.append(ss)
 
-        return {'ss': torch.stack(sses)} # [B,4,64,64,64]
+        return {'ss': torch.stack(sses)} # [B,3,64,64,64]
 
     @staticmethod
     def collate_fn(batch):
@@ -150,11 +152,13 @@ class SparseStructure(StandardDatasetBase):
                 sh_degree=0,
                 primitive_config={'solid': True},
             )
-            coords = torch.nonzero(ss[i, 0], as_tuple=False)
+            # coords = torch.nonzero(ss[i, 0], as_tuple=False)
+            coords = torch.nonzero((ss[i].abs().sum(dim=0) > 0.001).float(), as_tuple=False)
             representation.position = coords.float() / self.resolution
             representation.depth = torch.full((representation.position.shape[0], 1), int(np.log2(self.resolution)), dtype=torch.uint8, device='cuda')
 
-            xyz = ss[i, 1:, coords[:,0], coords[:,1], coords[:,2]].t().contiguous()
+            # xyz = ss[i, 1:, coords[:,0], coords[:,1], coords[:,2]].t().contiguous()
+            xyz = ss[i, 0:, coords[:,0], coords[:,1], coords[:,2]].t().contiguous()
             color = (xyz + 0.5).clamp(0.0, 1.0)
 
             image = torch.zeros(3, 1024, 1024).cuda()

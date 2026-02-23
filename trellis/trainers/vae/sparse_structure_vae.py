@@ -128,7 +128,7 @@ class SparseStructureVaeTrainer(BasicTrainer):
             
         return terms, {}
 
-    def training_losses(self, ss: torch.Tensor, **kwargs):
+    def training_losses_oxyz(self, ss: torch.Tensor, **kwargs):
         z, mean, logvar = self.training_models['encoder'](
             ss.float(), sample_posterior=True, return_raw=True
         )
@@ -182,7 +182,47 @@ class SparseStructureVaeTrainer(BasicTrainer):
         terms["loss"] += self.lambda_kl * terms["kl"]
 
         return terms, {}
-    
+
+    def training_losses(self, ss: torch.Tensor, **kwargs):
+        z, mean, logvar = self.training_models['encoder'](
+            ss.float(), sample_posterior=True, return_raw=True
+        )
+        pred = self.training_models['decoder'](z)
+
+
+        terms = edict(loss=0.0)
+
+
+        xyz_pred = pred      # [B,3,H,W,D]
+
+        # gt_mask = occ.float()
+        gt_xyz  = ss.float()
+
+        # ---- masked xyz loss ----
+        mask = (ss.abs().sum(dim=1, keepdim=True) > 0.001).float()
+        mask3 = mask.expand_as(xyz_pred)
+
+        diff = (xyz_pred - gt_xyz) * mask3
+        denom = mask3.sum().clamp_min(1.0)
+
+        terms["xyz_tv"] = tv_loss_3d(xyz_pred)
+        terms["loss"] += self.lambda_tv * terms["xyz_tv"]
+
+        if self.xyz_loss_type == "l1":
+            terms["xyz_l1"] = diff.abs().sum() / denom
+            terms["loss"] += self.lambda_xyz * terms["xyz_l1"]
+        elif self.xyz_loss_type == "mse":
+            terms["xyz_mse"] = (diff ** 2).sum() / denom
+            terms["loss"] += self.lambda_xyz * terms["xyz_mse"]
+        else:
+            raise ValueError(f"Invalid xyz_loss_type {self.xyz_loss_type}")
+
+        # ---- KL ----
+        terms["kl"] = 0.5 * torch.mean(mean.pow(2) + logvar.exp() - logvar - 1)
+        terms["loss"] += self.lambda_kl * terms["kl"]
+
+        return terms, {}
+
     @torch.no_grad()
     def snapshot(self, suffix=None, num_samples=64, batch_size=1, verbose=False):
         super().snapshot(suffix=suffix, num_samples=num_samples, batch_size=batch_size, verbose=verbose)

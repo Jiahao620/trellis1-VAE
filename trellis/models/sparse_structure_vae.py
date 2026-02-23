@@ -227,14 +227,15 @@ class OutputHead(nn.Module):
             norm_layer(norm_type, in_ch),
             nn.SiLU(),
         )
-        self.logit_head = nn.Conv3d(in_ch, 1, kernel_size=3, padding=1)
+        # self.logit_head = nn.Conv3d(in_ch, 1, kernel_size=3, padding=1)
         self.xyz_head = nn.Conv3d(in_ch, 3, kernel_size=3, padding=1)
 
     def forward(self, x):
         x = self.shared(x)
-        logit = self.logit_head(x)                     # B×1×D×H×W
+        # logit = self.logit_head(x)                     # B×1×D×H×W
         xyz   = torch.tanh(self.xyz_head(x)) * 0.5     # B×3×D×H×W ∈ [-0.5, 0.5]
-        out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
+        # out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
+        out = xyz
         return out
 
 class SparseStructureDecoder(nn.Module):
