@@ -215,6 +215,7 @@ class SparseStructureVaeTrainer(BasicTrainer):
         elif self.xyz_loss_type == "huber":
             delta = getattr(self, 'xyz_huber_delta', 0.1)
             terms["xyz_huber"] = F.huber_loss(diff, torch.zeros_like(diff), delta=delta, reduction='sum') / denom
+            terms["xyz_l1"] = diff.abs().sum() / denom
             terms["loss"] += self.lambda_xyz * terms["xyz_huber"]
         elif self.xyz_loss_type == "mse":
             terms["xyz_mse"] = (diff ** 2).sum() / denom
