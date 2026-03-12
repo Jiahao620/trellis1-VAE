@@ -401,3 +401,4 @@ ckpts/
 *.ply
 outputs/
 data/
+trellis/representations/mesh/flexicubes
