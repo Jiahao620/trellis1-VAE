@@ -189,33 +189,48 @@ class SparseStructureVaeTrainer(BasicTrainer):
         )
         pred = self.training_models['decoder'](z)
 
-
         terms = edict(loss=0.0)
 
-
         xyz_pred = pred      # [B,3,H,W,D]
-
-        # gt_mask = occ.float()
         gt_xyz  = ss.float()
 
-        # ---- masked xyz loss ----
-        mask = (ss.abs().sum(dim=1, keepdim=True) > 0.001).float()
+        # ---- occupancy mask ----
+        mask = (ss.abs().sum(dim=1, keepdim=True) > 0.001).float()  # [B,1,H,W,D]
         mask3 = mask.expand_as(xyz_pred)
 
-        diff = (xyz_pred - gt_xyz) * mask3
-        denom = mask3.sum().clamp_min(1.0)
+        # ---- per-sample size reweight: small parts get higher weight ----
+        B = ss.shape[0]
+        diag = []
+        for i in range(B):
+            occ_mask_i = mask[i, 0] > 0.5  # [H,W,D]
+            if occ_mask_i.any():
+                coords_i = torch.nonzero(occ_mask_i, as_tuple=False).float()  # [N,3]
+                bbox_min = coords_i.min(dim=0).values
+                bbox_max = coords_i.max(dim=0).values
+                diag.append((bbox_max - bbox_min).norm().clamp_min(1.0))
+            else:
+                diag.append(torch.tensor(1.0, device=ss.device))
+        diag = torch.stack(diag)  # [B], bounding box diagonal in voxel units
+        weights = 1.0 / diag
+        weights = weights / weights.sum() * weights.shape[0]  # normalize so mean = 1
 
-        terms["xyz_tv"] = tv_loss_3d(xyz_pred)
-        terms["loss"] += self.lambda_tv * terms["xyz_tv"]
+        # ---- per-sample masked xyz loss ----
+        diff = (xyz_pred - gt_xyz) * mask3
+        per_sample_denom = mask3.reshape(mask3.shape[0], -1).sum(dim=1).clamp_min(1.0)  # [B]
 
         if self.xyz_loss_type == "l1":
-            terms["xyz_l1"] = diff.abs().sum() / denom
+            per_sample_l1 = diff.abs().reshape(diff.shape[0], -1).sum(dim=1) / per_sample_denom
+            terms["xyz_l1"] = (per_sample_l1 * weights).mean()
             terms["loss"] += self.lambda_xyz * terms["xyz_l1"]
         elif self.xyz_loss_type == "mse":
-            terms["xyz_mse"] = (diff ** 2).sum() / denom
+            per_sample_mse = (diff ** 2).reshape(diff.shape[0], -1).sum(dim=1) / per_sample_denom
+            terms["xyz_mse"] = (per_sample_mse * weights).mean()
             terms["loss"] += self.lambda_xyz * terms["xyz_mse"]
         else:
             raise ValueError(f"Invalid xyz_loss_type {self.xyz_loss_type}")
+
+        terms["xyz_tv"] = tv_loss_3d(xyz_pred)
+        terms["loss"] += self.lambda_tv * terms["xyz_tv"]
 
         # ---- KL ----
         terms["kl"] = 0.5 * torch.mean(mean.pow(2) + logvar.exp() - logvar - 1)

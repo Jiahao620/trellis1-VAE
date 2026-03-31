@@ -233,7 +233,7 @@ class OutputHead(nn.Module):
     def forward(self, x):
         x = self.shared(x)
         # logit = self.logit_head(x)                     # B×1×D×H×W
-        xyz   = torch.tanh(self.xyz_head(x)) * 0.5     # B×3×D×H×W ∈ [-0.5, 0.5]
+        xyz   = self.xyz_head(x)                         # B×3×D×H×W linear output
         # out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
         out = xyz
         return out
