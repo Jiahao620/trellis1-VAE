@@ -63,7 +63,7 @@ class SparseStructure(StandardDatasetBase):
 
     def get_instance(self,root,instance):
         # 
-        npz_path = os.path.join(root,instance,'render_results_2.npz')
+        npz_path = os.path.join(root,instance,'render_results.npz')
 
         '''
         ['aabb',

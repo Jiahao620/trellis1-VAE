@@ -233,7 +233,7 @@ class OutputHead(nn.Module):
     def forward(self, x):
         x = self.shared(x)
         # logit = self.logit_head(x)                     # B×1×D×H×W
-        xyz   = self.xyz_head(x)                         # B×3×D×H×W linear output
+        xyz   = self.xyz_head(x).clamp(-1, 1)              # B×3×D×H×W linear output, clamp for FP16 safety
         # out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
         out = xyz
         return out

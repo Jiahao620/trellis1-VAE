@@ -256,23 +256,25 @@ class SparseStructureVaeTrainer(BasicTrainer):
             num_workers=0,
             collate_fn=self.dataset.collate_fn if hasattr(self.dataset, 'collate_fn') else None,
         )
+        data_iter = iter(dataloader)
 
         # inference
         gts = []
         recons = []
-        for i in range(0, num_samples, batch_size):
-            batch = min(batch_size, num_samples - i)
-            data = next(iter(dataloader))
-            args = {k: v[:batch].cuda() if isinstance(v, torch.Tensor) else v[:batch] for k, v in data.items()}
+        collected = 0
+        for data in data_iter:
+            args = {k: v.cuda() if isinstance(v, torch.Tensor) else v for k, v in data.items()}
             z = self.models['encoder'](args['ss'].float(), sample_posterior=False)
-            logits = self.models['decoder'](z)
-            recon = (logits > 0).long()
+            recon = self.models['decoder'](z)  # [B, 3, H, W, D] xyz coordinates
             gts.append(args['ss'])
             recons.append(recon)
+            collected += args['ss'].shape[0]
+            if collected >= num_samples:
+                break
 
         sample_dict = {
-            'gt': {'value': torch.cat(gts, dim=0), 'type': 'sample'},
-            'recon': {'value': torch.cat(recons, dim=0), 'type': 'sample'},
+            'gt': {'value': torch.cat(gts, dim=0)[:num_samples], 'type': 'sample'},
+            'recon': {'value': torch.cat(recons, dim=0)[:num_samples], 'type': 'sample'},
         }
         return sample_dict
 
