@@ -26,9 +26,11 @@ class SparseStructure(StandardDatasetBase):
         roots,
         resolution: int = 64,
         min_aesthetic_score: float = 5.0,
+        max_parts: int = None,
     ):
         self.resolution = resolution
         self.min_aesthetic_score = min_aesthetic_score
+        self.max_parts = max_parts
         self.value_range = (0, 1)
 
         super().__init__(roots)
@@ -83,9 +85,12 @@ class SparseStructure(StandardDatasetBase):
         dat = np.load(npz_path,allow_pickle=True)
         num_part = len(dat['part_coords'])
         assert num_part >0,"part number shoud at least one."
+        indices = list(range(num_part))
+        if self.max_parts is not None and num_part > self.max_parts:
+            indices = np.random.choice(indices, self.max_parts, replace=False).tolist()
         sses=[]
-        
-        for i in range(num_part):
+
+        for i in indices:
             coords_np = dat['part_coords'][i]
             center = dat['part_center'][i]
             scale = dat['part_scale'][i]

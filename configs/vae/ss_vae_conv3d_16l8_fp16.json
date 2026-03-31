@@ -27,14 +27,15 @@
         "name": "SparseStructure",
         "args": {
             "resolution": 64,
-            "min_aesthetic_score": 4.5
+            "min_aesthetic_score": 4.5,
+            "max_parts": 20
         }
     },
     "trainer": {
         "name": "SparseStructureVaeTrainer",
         "args": {
             "max_steps": 1000000,
-            "batch_size_per_gpu": 1,
+            "batch_size_per_gpu": 2,
             "batch_split": 1,
             "optimizer": {
                 "name": "AdamW",

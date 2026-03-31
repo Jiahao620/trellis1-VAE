@@ -17,7 +17,7 @@
 
 python train.py \
   --config configs/vae/ss_vae_conv3d_16l8_fp16.json \
-  --output_dir outputs/ss_dense_only_xyz_vae_v1 \
-  --data_dir /root/public-read/partgen_data/part_renders \
-  --num_gpus 6 \
+  --output_dir outputs/ss_dense_only_xyz_vae_v2 \
+  --data_dir /root/public-read/partgen_xl_data/part_renders \
+  --num_gpus 4 \
   --auto_retry 1 \
