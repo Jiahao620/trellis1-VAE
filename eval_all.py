@@ -276,9 +276,9 @@ def main():
     del enc, dec; torch.cuda.empty_cache()
 
     # ---- OCC VAE v1 ----
-    print(">>> [4/4] occ VAE v1 (ss_encoder_4w.pt)...")
+    print(">>> [4/4] occ VAE v1 (ss_encoder.pt)...")
     enc, dec = build_occ_models()
-    enc.load_state_dict(torch.load('/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_encoder_4w.pt', map_location='cpu', weights_only=True))
+    enc.load_state_dict(torch.load('/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_encoder.pt', map_location='cpu', weights_only=True))
     dec.load_state_dict(torch.load('/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_decoder.ckpt', map_location='cpu', weights_only=True))
     occ_v1 = eval_occ(enc, dec, data_dir, sample_ids)
     del enc, dec; torch.cuda.empty_cache()
@@ -287,7 +287,7 @@ def main():
     print_xyz_stats("xyz VAE v0 (ss_dense_only_xyz_vae_v1, step 60k)", xyz_v0)
     print_xyz_stats("xyz VAE v1 (ss_dense_only_xyz_vae_v2, step 80k)", xyz_v1)
     print_occ_stats("occ VAE v0 (ss_encoder.pt + ss_decoder.ckpt)", occ_v0)
-    print_occ_stats("occ VAE v1 (ss_encoder_4w.pt + ss_decoder.ckpt)", occ_v1)
+    print_occ_stats("occ VAE v1 (ss_encoder.pt + ss_decoder.ckpt)", occ_v1)
 
     # ---- Comparison table ----
     print(f"\n{'='*70}")

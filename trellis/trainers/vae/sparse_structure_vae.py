@@ -1,4 +1,5 @@
 from typing import *
+import os
 import copy
 import torch
 import torch.nn.functional as F
@@ -49,6 +50,7 @@ class SparseStructureVaeTrainer(BasicTrainer):
         *args,
         loss_type='bce',
         lambda_kl=1e-6,
+        occ_encoder_ckpt=None,
         **kwargs
     ):
         super().__init__(*args, **kwargs)
@@ -58,6 +60,20 @@ class SparseStructureVaeTrainer(BasicTrainer):
         self.xyz_loss_type="l1"
         self.lambda_xyz = 1.0
         self.lambda_tv = 0.01
+
+        # Load frozen occ encoder for occ-conditioned decoding
+        self.occ_encoder = None
+        if occ_encoder_ckpt and os.path.exists(occ_encoder_ckpt):
+            from ...models.sparse_structure_vae import SparseStructureEncoder
+            self.occ_encoder = SparseStructureEncoder(
+                in_channels=1, latent_channels=8, num_res_blocks=2,
+                num_res_blocks_middle=2, channels=[32, 128, 512],
+            ).cuda().eval()
+            state = torch.load(occ_encoder_ckpt, map_location='cpu', weights_only=True)
+            self.occ_encoder.load_state_dict(state)
+            for p in self.occ_encoder.parameters():
+                p.requires_grad = False
+            print(f'[OCC] Loaded frozen occ encoder from {occ_encoder_ckpt}')
     
     def training_losses_old(
         self,
@@ -183,19 +199,34 @@ class SparseStructureVaeTrainer(BasicTrainer):
 
         return terms, {}
 
-    def training_losses(self, ss: torch.Tensor, **kwargs):
+    @torch.no_grad()
+    def _encode_occ(self, occ: torch.Tensor):
+        """Encode GT occ with frozen occ encoder. occ: [B,1,64,64,64]."""
+        occ_latent = self.occ_encoder(occ, sample_posterior=False)  # [B,8,16,16,16]
+        return occ_latent
+
+    def training_losses(self, ss: torch.Tensor, occ: torch.Tensor = None, **kwargs):
         z, mean, logvar = self.training_models['encoder'](
             ss.float(), sample_posterior=True, return_raw=True
         )
-        pred = self.training_models['decoder'](z)
+
+        # Occ conditioning: use GT occ from dataloader
+        occ_latent = None
+        if self.occ_encoder is not None and occ is not None:
+            occ_latent = self._encode_occ(occ)
+
+        pred = self.training_models['decoder'](z, occ_latent=occ_latent)
 
         terms = edict(loss=0.0)
 
         xyz_pred = pred      # [B,3,H,W,D]
         gt_xyz  = ss.float()
 
-        # ---- occupancy mask ----
-        mask = (ss.abs().sum(dim=1, keepdim=True) > 0.001).float()  # [B,1,H,W,D]
+        # ---- occupancy mask: use GT occ if available, else derive from xyz ----
+        if occ is not None:
+            mask = occ  # [B,1,H,W,D]
+        else:
+            mask = (ss.abs().sum(dim=1, keepdim=True) > 0.001).float()
         mask3 = mask.expand_as(xyz_pred)
 
         # ---- per-sample size reweight: small parts get higher weight ----
@@ -265,7 +296,12 @@ class SparseStructureVaeTrainer(BasicTrainer):
         for data in data_iter:
             args = {k: v.cuda() if isinstance(v, torch.Tensor) else v for k, v in data.items()}
             z = self.models['encoder'](args['ss'].float(), sample_posterior=False)
-            recon = self.models['decoder'](z)  # [B, 3, H, W, D] xyz coordinates
+
+            occ_latent = None
+            if self.occ_encoder is not None and 'occ' in args:
+                occ_latent = self._encode_occ(args['occ'])
+
+            recon = self.models['decoder'](z, occ_latent=occ_latent)
             gts.append(args['ss'])
             recons.append(recon)
             collected += args['ss'].shape[0]

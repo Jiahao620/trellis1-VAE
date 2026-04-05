@@ -112,7 +112,7 @@ def evaluate_occ(encoder, decoder, data_dir, sample_ids, batch_size=16):
 
 def main():
     data_dir = '/root/public-read/partgen_xl_data/part_renders'
-    enc_ckpt = '/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_encoder_4w.pt'
+    enc_ckpt = '/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_encoder.pt'
     dec_ckpt = '/root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_decoder.ckpt'
 
     # Same 100 samples as xyz VAE eval

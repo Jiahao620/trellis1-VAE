@@ -90,6 +90,7 @@ class SparseStructure(StandardDatasetBase):
             indices = np.random.choice(indices, self.max_parts, replace=False).tolist()
         sses=[]
 
+        sses_occ=[]
         for i in indices:
             coords_np = dat['part_coords'][i]
             center = dat['part_center'][i]
@@ -97,20 +98,21 @@ class SparseStructure(StandardDatasetBase):
 
             position = torch.tensor(unnormlize(voxel2unit(coords_np),center,scale),dtype=torch.float32)
             coords = torch.tensor(coords_np).int().contiguous()
-            # ss = torch.zeros(4, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
-            # ss[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1
-            # ss[1:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
-            ss = torch.zeros(3, self.resolution, self.resolution, self.resolution, dtype=torch.float32) # [mask, x, y, z] xyz in whole mesh [-0.5,0.5] space.
+            ss = torch.zeros(3, self.resolution, self.resolution, self.resolution, dtype=torch.float32)
             ss[0:,coords[:, 0], coords[:, 1], coords[:, 2]] = position.t()
             sses.append(ss)
 
-        return {'ss': torch.stack(sses)} # [B,3,64,64,64]
+            occ = torch.zeros(1, self.resolution, self.resolution, self.resolution, dtype=torch.float32)
+            occ[0, coords[:, 0], coords[:, 1], coords[:, 2]] = 1.0
+            sses_occ.append(occ)
+
+        return {'ss': torch.stack(sses), 'occ': torch.stack(sses_occ)}
 
     @staticmethod
     def collate_fn(batch):
-        all_parts = [item['ss'] for item in batch]
-        # print(len(all_parts),'debug-------',all_parts[0].shape,torch.cat(all_parts, dim=0).shape)
-        return {'ss': torch.cat(all_parts, dim=0)}
+        all_ss = [item['ss'] for item in batch]
+        all_occ = [item['occ'] for item in batch]
+        return {'ss': torch.cat(all_ss, dim=0), 'occ': torch.cat(all_occ, dim=0)}
 
     @torch.no_grad()
     def visualize_sample(self, ss: Union[torch.Tensor, dict]):

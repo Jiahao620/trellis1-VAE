@@ -15,9 +15,17 @@
   # --encoder_ckpt ckpts/ss_enc_conv3d_16l8_fp16.safetensors
 
 
+# python train.py \
+#   --config configs/vae/ss_vae_conv3d_16l8_fp16.json \
+#   --output_dir outputs/ss_dense_only_xyz_vae_v2 \
+#   --data_dir /root/public-read/partgen_xl_data/part_renders \
+#   --num_gpus 4 \
+#   --auto_retry 1
+
 python train.py \
-  --config configs/vae/ss_vae_conv3d_16l8_fp16.json \
-  --output_dir outputs/ss_dense_only_xyz_vae_v2 \
+  --config configs/vae/ss_vae_conv3d_16l8_fp16_occ_cond.json \
+  --output_dir outputs/ss_dense_only_xyz_vae_v3_occ_cond \
   --data_dir /root/public-read/partgen_xl_data/part_renders \
-  --num_gpus 4 \
+  --num_gpus 8 \
   --auto_retry 1 \
+  --occ_encoder_ckpt /root/jiahao/code/sam-3d-objects/checkpoints/hf-download/checkpoints/ss_encoder.pt

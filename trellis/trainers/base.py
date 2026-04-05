@@ -30,6 +30,7 @@ class Trainer:
         max_steps,
         decoder_ckpt=None,
         encoder_ckpt=None,
+        occ_encoder_ckpt=None,
         batch_size=None,
         batch_size_per_gpu=None,
         batch_split=None,

@@ -222,21 +222,16 @@ class SparseStructureEncoder(nn.Module):
 class OutputHead(nn.Module):
     def __init__(self, in_ch, norm_type):
         super().__init__()
-
         self.shared = nn.Sequential(
             norm_layer(norm_type, in_ch),
             nn.SiLU(),
         )
-        # self.logit_head = nn.Conv3d(in_ch, 1, kernel_size=3, padding=1)
         self.xyz_head = nn.Conv3d(in_ch, 3, kernel_size=3, padding=1)
 
     def forward(self, x):
         x = self.shared(x)
-        # logit = self.logit_head(x)                     # B×1×D×H×W
-        xyz   = self.xyz_head(x).clamp(-1, 1)              # B×3×D×H×W linear output, clamp for FP16 safety
-        # out = torch.cat([logit, xyz], dim=1)           # B×4×D×H×W
-        out = xyz
-        return out
+        xyz = self.xyz_head(x).clamp(-1, 1)
+        return xyz
 
 class SparseStructureDecoder(nn.Module):
     """
@@ -260,6 +255,7 @@ class SparseStructureDecoder(nn.Module):
         num_res_blocks_middle: int = 2,
         norm_type: Literal["group", "layer"] = "layer",
         use_fp16: bool = False,
+        occ_conditioned: bool = False,
     ):
         super().__init__()
         self.out_channels = out_channels
@@ -270,8 +266,11 @@ class SparseStructureDecoder(nn.Module):
         self.norm_type = norm_type
         self.use_fp16 = use_fp16
         self.dtype = torch.float16 if use_fp16 else torch.float32
+        self.occ_conditioned = occ_conditioned
 
-        self.input_layer = nn.Conv3d(latent_channels, channels[0], 3, padding=1)
+        # Bottleneck: accept occ_latent concat if occ_conditioned
+        input_ch = latent_channels * 2 if occ_conditioned else latent_channels
+        self.input_layer = nn.Conv3d(input_ch, channels[0], 3, padding=1)
 
         self.middle_block = nn.Sequential(*[
             ResBlock3d(channels[0], channels[0])
@@ -289,12 +288,6 @@ class SparseStructureDecoder(nn.Module):
                     UpsampleBlock3d(ch, channels[i+1])
                 )
 
-        # self.out_layer = nn.Sequential(
-        #     norm_layer(norm_type, channels[-1]),
-        #     nn.SiLU(),
-        #     nn.Conv3d(channels[-1], out_channels, 3, padding=1)
-        # )
-        
         self.out_layer = OutputHead(channels[-1], norm_type)
 
         if use_fp16:
@@ -325,15 +318,16 @@ class SparseStructureDecoder(nn.Module):
         self.blocks.apply(convert_module_to_f32)
         self.middle_block.apply(convert_module_to_f32)
     
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, occ_latent: torch.Tensor = None) -> torch.Tensor:
+        # Bottleneck fusion: concat occ latent
+        if self.occ_conditioned and occ_latent is not None:
+            x = torch.cat([x, occ_latent], dim=1)
+
         h = self.input_layer(x)
-        
         h = h.type(self.dtype)
-                
         h = self.middle_block(h)
         for block in self.blocks:
             h = block(h)
-
         h = h.type(x.dtype)
         h = self.out_layer(h)
         return h

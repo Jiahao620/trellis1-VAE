@@ -524,6 +524,7 @@ class BasicTrainer(Trainer):
                 self.log_scale += self.fp16_scale_growth
             else:
                 self.log_scale -= 1
+                self.log_scale = max(self.log_scale, -5.0)  # prevent log_scale from collapsing
         else:
             prev_scale = 1.0
             if not any(not p.grad.isfinite().all() for p in self.model_params):

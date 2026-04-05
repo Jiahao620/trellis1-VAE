@@ -86,7 +86,7 @@ def main(local_rank, cfg):
                 print(model_summary, file=fp)
 
     # Build trainer
-    trainer = getattr(trainers, cfg.trainer.name)(model_dict, dataset, **cfg.trainer.args, output_dir=cfg.output_dir, load_dir=cfg.load_dir, step=cfg.load_ckpt,decoder_ckpt=cfg.decoder_ckpt,encoder_ckpt=cfg.encoder_ckpt)
+    trainer = getattr(trainers, cfg.trainer.name)(model_dict, dataset, **cfg.trainer.args, output_dir=cfg.output_dir, load_dir=cfg.load_dir, step=cfg.load_ckpt,decoder_ckpt=cfg.decoder_ckpt,encoder_ckpt=cfg.encoder_ckpt,occ_encoder_ckpt=cfg.occ_encoder_ckpt)
 
     # Train
     if not cfg.tryrun:
@@ -118,6 +118,7 @@ if __name__ == '__main__':
     parser.add_argument('--master_port', type=str, default='12345', help='Port for distributed training')
     parser.add_argument('--decoder_ckpt', type=str, default='', help='Checkpoint of sam3d decoder.')
     parser.add_argument('--encoder_ckpt', type=str, default='', help='Checkpoint of trellis1 encoder.')
+    parser.add_argument('--occ_encoder_ckpt', type=str, default='', help='Checkpoint of frozen occ encoder for occ-conditioned xyz decoding.')
     opt = parser.parse_args()
     opt.load_dir = opt.load_dir if opt.load_dir != '' else opt.output_dir
     opt.num_gpus = torch.cuda.device_count() if opt.num_gpus == -1 else opt.num_gpus
