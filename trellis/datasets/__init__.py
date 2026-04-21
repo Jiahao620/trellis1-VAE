@@ -2,7 +2,8 @@ import importlib
 
 __attributes = {
     'SparseStructure': 'sparse_structure',
-    
+    'HypersimXYZ': 'hypersim_xyz',
+
     'SparseFeat2Render': 'sparse_feat2render',
     'SLat2Render':'structured_latent2render',
     'Slat2RenderGeo':'structured_latent2render',

@@ -4,6 +4,8 @@ __attributes = {
     'BasicTrainer': 'basic',
     
     'SparseStructureVaeTrainer': 'vae.sparse_structure_vae',
+    'SparseStructureXYZVaeTrainer': 'vae.sparse_structure_xyz_vae',
+    'SparseStructureXYZSegVaeTrainer': 'vae.sparse_structure_xyz_seg_vae',
     
     'SLatVaeGaussianTrainer': 'vae.structured_latent_vae_gaussian',
     'SLatVaeRadianceFieldDecoderTrainer': 'vae.structured_latent_vae_rf_dec',

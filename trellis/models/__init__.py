@@ -3,7 +3,10 @@ import importlib
 __attributes = {
     'SparseStructureEncoder': 'sparse_structure_vae',
     'SparseStructureDecoder': 'sparse_structure_vae',
-    
+
+    'XYZSegSparseStructureEncoder': 'xyz_seg_sparse_structure_vae',
+    'XYZSparseStructureSegDecoder': 'xyz_seg_sparse_structure_vae',
+
     'SparseStructureFlowModel': 'sparse_structure_flow',
     
     'SLatEncoder': 'structured_latent_vae',

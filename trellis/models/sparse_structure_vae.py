@@ -229,6 +229,8 @@ class SparseStructureDecoder(nn.Module):
         num_res_blocks_middle: int = 2,
         norm_type: Literal["group", "layer"] = "layer",
         use_fp16: bool = False,
+        occ_conditioned: bool = False,
+        occ_cond_channels: Optional[int] = None,
     ):
         super().__init__()
         self.out_channels = out_channels
@@ -239,8 +241,19 @@ class SparseStructureDecoder(nn.Module):
         self.norm_type = norm_type
         self.use_fp16 = use_fp16
         self.dtype = torch.float16 if use_fp16 else torch.float32
+        self.occ_conditioned = occ_conditioned
+        # Independent knob: the frozen OCC encoder has its own latent_channels
+        # (e.g. 8 from the pretrained ss_encoder.pt) that may differ from the
+        # xyz-VAE latent_channels (e.g. 16 for extra capacity here).
+        self.occ_cond_channels = (
+            occ_cond_channels if occ_cond_channels is not None else latent_channels
+        )
 
-        self.input_layer = nn.Conv3d(latent_channels, channels[0], 3, padding=1)
+        input_ch = (
+            latent_channels + self.occ_cond_channels if occ_conditioned
+            else latent_channels
+        )
+        self.input_layer = nn.Conv3d(input_ch, channels[0], 3, padding=1)
 
         self.middle_block = nn.Sequential(*[
             ResBlock3d(channels[0], channels[0])
@@ -292,11 +305,15 @@ class SparseStructureDecoder(nn.Module):
         self.blocks.apply(convert_module_to_f32)
         self.middle_block.apply(convert_module_to_f32)
     
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, occ_latent: torch.Tensor = None) -> torch.Tensor:
+        # Optional occ conditioning: concat occ_latent with xyz_latent at input
+        if self.occ_conditioned and occ_latent is not None:
+            x = torch.cat([x, occ_latent], dim=1)
+
         h = self.input_layer(x)
-        
+
         h = h.type(self.dtype)
-                
+
         h = self.middle_block(h)
         for block in self.blocks:
             h = block(h)
